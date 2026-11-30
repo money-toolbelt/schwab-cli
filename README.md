@@ -63,7 +63,7 @@ the API. `docs/api.md` §6 explains why in detail.
 ## Install
 
 ```console
-$ git clone https://github.com/piekstra/schwab-cli && cd schwab-cli
+$ git clone https://github.com/money-toolbelt/schwab-cli && cd schwab-cli
 $ make install          # cargo install + stable code signature (see below)
 ```
 
@@ -218,7 +218,7 @@ $ claude mcp add schwab -- schw mcp
 ```
 
 **Claude Desktop.** Download `schw-<version>.mcpb` from the
-[latest release](https://github.com/piekstra/schwab-cli/releases/latest) and open it.
+[latest release](https://github.com/money-toolbelt/schwab-cli/releases/latest) and open it.
 It asks for nothing: the bundled `schw` reads what your installed `schw` stored. On
 macOS the bundled binary is a different program to the keychain, so its first call
 raises a keychain prompt for each `piekstra.schw` item; choose **Always Allow**, or

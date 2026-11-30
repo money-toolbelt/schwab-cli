@@ -11,11 +11,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/piekstra/schwab-cli"
+    "url": "https://github.com/money-toolbelt/schwab-cli"
   },
-  "homepage": "https://github.com/piekstra/schwab-cli",
-  "documentation": "https://github.com/piekstra/schwab-cli#use-with-claude",
-  "support": "https://github.com/piekstra/schwab-cli/issues",
+  "homepage": "https://github.com/money-toolbelt/schwab-cli",
+  "documentation": "https://github.com/money-toolbelt/schwab-cli#use-with-claude",
+  "support": "https://github.com/money-toolbelt/schwab-cli/issues",
   "license": "AGPL-3.0-only",
   "keywords": ["schwab", "brokerage", "investing", "finance", "read-only"],
   "server": {

@@ -34,7 +34,7 @@ use schw::credential::{self, AppCredential};
 use schw::mcp::{LiveSource, SchwabTools};
 use schw::{oauth, BIN};
 
-const REPO: &str = "piekstra/schwab-cli";
+const REPO: &str = "money-toolbelt/schwab-cli";
 
 /// Charles Schwab brokerage accounts, positions, and transaction history from
 /// the command line — the raw material for realized gain/loss. Read-only.

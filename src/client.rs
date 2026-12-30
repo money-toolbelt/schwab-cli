@@ -13,7 +13,7 @@
 use std::cell::RefCell;
 use std::time::{Duration, Instant};
 
-use pk_cli_auth::refresh_lock::RefreshLock;
+use pk_cli_auth::refresh_lock::{RefreshLock, Renewing};
 use pk_cli_core::CliError;
 use pk_cli_secrets::CredentialStore;
 use serde_json::Value;
@@ -167,9 +167,18 @@ impl<'a> Schwab<'a> {
     /// refresh whose result was never written would make every command pay for
     /// its own refresh — burning requests and, worse, hiding the fact that the
     /// seven-day refresh window is running out.
+    ///
+    /// The stored session is this command's sign-in while its re-authorization
+    /// deadline is the one this process holds. A renewal carries the deadline
+    /// forward (`oauth::refresh_tokens`), and only `auth login` sets a new one, so
+    /// a session that another login replaced, possibly for another Schwab
+    /// account, stops the command (exit 3, `account_mismatch`) with no grant.
     fn renew(&self, due: impl FnOnce(&TokenSet) -> bool) -> Result<(), CliError> {
+        let deadline = self.tokens.borrow().refresh_expires_at;
+        let same_sign_in = |latest: &TokenSet| Ok(latest.refresh_expires_at == deadline);
         let fresh = renew_session(
             &RefreshLock::for_binary(crate::BIN)?,
+            Renewing::For(&same_sign_in),
             || credential::read_tokens(self.creds),
             due,
             |stored| {
@@ -198,15 +207,18 @@ impl<'a> Schwab<'a> {
 /// refresh token and checks the newest deadline, and `due` can see that another
 /// process renewed while this one waited: then there is no grant, and its tokens
 /// are the answer. `store` runs before the lock is released, which is what the next
-/// process reads.
+/// process reads. `renewing` says whether the stored session is still the sign-in
+/// this process started with; one that is not is an error, with no grant.
 fn renew_session(
     lock: &RefreshLock,
+    renewing: Renewing<'_, TokenSet>,
     read: impl FnOnce() -> Result<Option<TokenSet>, CliError>,
     due: impl FnOnce(&TokenSet) -> bool,
     grant: impl FnOnce(&TokenSet) -> Result<TokenSet, CliError>,
     store: impl FnOnce(&TokenSet) -> Result<(), CliError>,
 ) -> Result<TokenSet, CliError> {
     lock.renew(
+        renewing,
         // Logged out while this process waited: there is nothing to renew.
         || read()?.ok_or_else(|| CliError::Auth("not logged in — run `schw auth login`".into())),
         due,
@@ -362,6 +374,12 @@ mod tests {
 
     const STILL_VALID: u64 = u64::MAX;
 
+    /// Every stored session here is the sign-in the caller started with, except
+    /// in the test of one a new login replaced.
+    fn same_sign_in(_: &TokenSet) -> Result<bool, CliError> {
+        Ok(true)
+    }
+
     fn lock_path(dir: &Path) -> PathBuf {
         dir.join("token-refresh.lock")
     }
@@ -389,6 +407,7 @@ mod tests {
                     start.wait();
                     renew_session(
                         &RefreshLock::at(path),
+                        Renewing::For(&same_sign_in),
                         || Ok(Some(stored.lock().unwrap().clone())),
                         |latest| latest.access_token == presented,
                         |latest| {
@@ -416,6 +435,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let used = renew_session(
             &RefreshLock::at(lock_path(dir.path())),
+            Renewing::For(&same_sign_in),
             || Ok(Some(session("dummy-refresh-2", STILL_VALID))),
             |_| false,
             |_| panic!("another process renewed: no grant"),
@@ -425,18 +445,19 @@ mod tests {
         assert_eq!(used.refresh_token, "dummy-refresh-2");
     }
 
-    /// What is stored decides, not what this process read at startup: a login in
-    /// another process may have replaced the session and restarted its 7 days.
+    /// What is stored decides, not what this process read at startup: another
+    /// process's renewal may have stored a newer refresh token for the same sign-in.
     #[test]
     fn the_grant_presents_the_stored_token_and_stores_the_result() {
         let dir = tempfile::tempdir().unwrap();
         let stored = Mutex::new(None);
         let used = renew_session(
             &RefreshLock::at(lock_path(dir.path())),
-            || Ok(Some(session("dummy-refresh-from-a-new-login", STILL_VALID))),
+            Renewing::For(&same_sign_in),
+            || Ok(Some(session("dummy-refresh-stored-since", STILL_VALID))),
             |_| true,
             |latest| {
-                assert_eq!(latest.refresh_token, "dummy-refresh-from-a-new-login");
+                assert_eq!(latest.refresh_token, "dummy-refresh-stored-since");
                 Ok(session("dummy-refresh-2", STILL_VALID))
             },
             |fresh| {
@@ -449,11 +470,32 @@ mod tests {
         assert_eq!(stored.lock().unwrap().as_deref(), Some("dummy-refresh-2"));
     }
 
+    /// A new login in another process restarts the 7 days, so its session has
+    /// another deadline: it may be another Schwab account's, and nothing is sent.
+    #[test]
+    fn a_session_a_new_login_replaced_is_refused_with_no_grant() {
+        let dir = tempfile::tempdir().unwrap();
+        let held_deadline = 1_000;
+        let same = |latest: &TokenSet| Ok(latest.refresh_expires_at == held_deadline);
+        let err = renew_session(
+            &RefreshLock::at(lock_path(dir.path())),
+            Renewing::For(&same),
+            || Ok(Some(session("dummy-refresh-from-a-new-login", STILL_VALID))),
+            |_| true,
+            |_| panic!("another sign-in: no grant"),
+            |_| panic!("nothing to store"),
+        )
+        .unwrap_err();
+        assert_eq!(err.exit_code(), 3);
+        assert_eq!(err.reason(), Some(pk_cli_core::Reason::AccountMismatch));
+    }
+
     #[test]
     fn an_expired_refresh_token_is_an_auth_error_and_no_grant() {
         let dir = tempfile::tempdir().unwrap();
         let err = renew_session(
             &RefreshLock::at(lock_path(dir.path())),
+            Renewing::For(&same_sign_in),
             || Ok(Some(session("dummy-refresh-1", 0))),
             |_| true,
             |_| panic!("past the deadline: no grant"),
@@ -469,6 +511,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let err = renew_session(
             &RefreshLock::at(lock_path(dir.path())),
+            Renewing::For(&same_sign_in),
             || Ok(None),
             |_| panic!("logged out: nothing to judge"),
             |_| panic!("logged out: no grant"),
@@ -487,6 +530,7 @@ mod tests {
             .hold(|| {
                 let err = renew_session(
                     &RefreshLock::at(&path).wait_at_most(Duration::from_millis(100)),
+                    Renewing::For(&same_sign_in),
                     || panic!("no read without the lock"),
                     |_| panic!("nothing to judge"),
                     |_| panic!("no grant without the lock"),

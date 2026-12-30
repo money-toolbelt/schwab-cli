@@ -349,7 +349,10 @@ after.
 whatever `XDG_CONFIG_HOME` says). It reads the tokens again once it holds the
 lock. If the stored access token is no longer the one this process held and is
 still good, another process renewed: no grant, and this process uses those
-tokens. `auth refresh` always posts a grant, with the stored refresh token. A wait
+tokens. A stored session with another re-authorization deadline came from a new
+`auth login`, possibly for another Schwab account: the command stops with exit 3
+(`account_mismatch`) and sends nothing, and running it again uses the new session.
+`auth refresh` always posts a grant, with the stored refresh token. A wait
 is bounded at 75 s, then exit 5 naming the lock with nothing sent, which is safe to
 retry. A lock file that cannot be created or locked is exit 1.
 

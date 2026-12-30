@@ -4,6 +4,21 @@ All notable changes to `schwab-cli` are documented here. Newest first. The proje
 follows [SemVer](https://semver.org/); until 1.0, minors carry the breaking-change
 signal.
 
+## 0.2.3 — 2026-12-30
+
+- Built on cli-common v0.60.0. On macOS `self-update` re-signs the build it installs with
+  the Apple Development identity when the keychain has one, else `pk-cli-codesign`.
+- A renewal that finds the session replaced by a new `auth login`, possibly for another
+  Schwab account, stops with exit 3 (`account_mismatch`) and sends nothing. Running the
+  command again uses the new session.
+- **A command that nobody watches no longer waits for ever for the keychain.** Without a
+  terminal it ends after 60 seconds with exit 3 (`key_not_read`). Do not run it again at
+  once, since each run raises another dialog: answer the dialog, or run the command at the
+  screen and choose Always Allow. `SCHW_KEYCHAIN_WAIT` sets another wait in seconds, `0`
+  for none.
+- A process that cannot reach the keychain (one that outlived its login session) is exit 5
+  (`keychain_unreachable`), where it read as logged out.
+
 ## 0.2.2 — 2026-11-03
 
 - `schwab_transactions` pages by position, so a transaction posted between pages repeats

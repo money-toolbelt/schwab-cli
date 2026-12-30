@@ -365,6 +365,22 @@ URL lasts about 30 s; its write still waits. `auth logout --forget` removes the 
 credential, the connector's bearer token and the config before the session, so the lock
 cannot keep them on the machine.
 
+### The keychain
+
+These come from cli-common v0.60.0, which `schw` is built on from 0.2.3.
+
+- **An unanswered dialog.** A `schw` process without a terminal waits at most 60 s
+  for the macOS keychain to give an item. Then it stops with exit 3
+  (`key_not_read`), and nothing is lost or sent. Running it again at once only
+  raises another dialog: answer it, or run the command at the screen and choose
+  Always Allow. `SCHW_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none; a
+  value that is not a number of seconds is exit 2. A process with a terminal waits
+  for the answer.
+- **A keychain out of reach.** A process that outlived its login session cannot
+  reach the keychain. That is exit 5 (`keychain_unreachable`). **Before 0.2.3 it
+  read as logged out**, so a script that took exit 3 or "not logged in" for that
+  case sees exit 5 now.
+
 What this protects is two copies both renewing, for example two commands an agent
 runs at once. Schwab documents no revocation on reuse of a refresh token, and none
 has been observed here, so the lock is not known to prevent one. It only excludes

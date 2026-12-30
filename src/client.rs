@@ -174,8 +174,7 @@ impl<'a> Schwab<'a> {
     /// a session that another login replaced, possibly for another Schwab
     /// account, stops the command (exit 3, `account_mismatch`) with no grant.
     fn renew(&self, due: impl FnOnce(&TokenSet) -> bool) -> Result<(), CliError> {
-        let deadline = self.tokens.borrow().refresh_expires_at;
-        let same_sign_in = |latest: &TokenSet| Ok(latest.refresh_expires_at == deadline);
+        let same_sign_in = is_same_sign_in(&self.tokens.borrow());
         let fresh = renew_session(
             &RefreshLock::for_binary(crate::BIN)?,
             Renewing::For(&same_sign_in),
@@ -200,6 +199,15 @@ impl<'a> Schwab<'a> {
         *self.tokens.borrow_mut() = fresh;
         Ok(())
     }
+}
+
+/// Whether a stored session is the sign-in `held` came from: it is while its
+/// re-authorization deadline is `held`'s. A renewal carries the deadline forward
+/// and only `auth login` sets a new one, so it holds across another process's
+/// renewal, whatever Schwab does with the refresh token.
+fn is_same_sign_in(held: &TokenSet) -> impl Fn(&TokenSet) -> Result<bool, CliError> {
+    let deadline = held.refresh_expires_at;
+    move |stored| Ok(stored.refresh_expires_at == deadline)
 }
 
 /// One renewal, safe against every other `schw` process over this keychain item.
@@ -433,9 +441,10 @@ mod tests {
     #[test]
     fn a_session_another_process_renewed_is_used_without_a_grant() {
         let dir = tempfile::tempdir().unwrap();
+        let same = is_same_sign_in(&session("dummy-refresh-1", STILL_VALID));
         let used = renew_session(
             &RefreshLock::at(lock_path(dir.path())),
-            Renewing::For(&same_sign_in),
+            Renewing::For(&same),
             || Ok(Some(session("dummy-refresh-2", STILL_VALID))),
             |_| false,
             |_| panic!("another process renewed: no grant"),
@@ -470,13 +479,27 @@ mod tests {
         assert_eq!(stored.lock().unwrap().as_deref(), Some("dummy-refresh-2"));
     }
 
+    /// Another process's renewal keeps the deadline, whatever it did with the
+    /// tokens; a new login sets another.
+    #[test]
+    fn the_same_sign_in_is_the_one_with_the_held_deadline() {
+        let held = session("dummy-refresh-1", 1_000);
+        let same = is_same_sign_in(&held);
+        let renewed = TokenSet {
+            access_token: "dummy-access-renewed".into(),
+            ..session("dummy-refresh-2", 1_000)
+        };
+        assert!(same(&held).unwrap());
+        assert!(same(&renewed).unwrap());
+        assert!(!same(&session("dummy-refresh-1", 2_000)).unwrap());
+    }
+
     /// A new login in another process restarts the 7 days, so its session has
     /// another deadline: it may be another Schwab account's, and nothing is sent.
     #[test]
     fn a_session_a_new_login_replaced_is_refused_with_no_grant() {
         let dir = tempfile::tempdir().unwrap();
-        let held_deadline = 1_000;
-        let same = |latest: &TokenSet| Ok(latest.refresh_expires_at == held_deadline);
+        let same = is_same_sign_in(&session("dummy-refresh-1", 1_000));
         let err = renew_session(
             &RefreshLock::at(lock_path(dir.path())),
             Renewing::For(&same),

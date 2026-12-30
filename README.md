@@ -145,7 +145,11 @@ error* — see `docs/api.md` §5.
 
 Exit codes: `0` ok · `2` usage · `3` auth · `4` not found · `5` upstream ·
 `6` refused (a write verb). Exit `5` also covers another `schw` process holding
-the token-refresh lock past a 75-second wait, in which case nothing was sent.
+the token-refresh lock past a 75-second wait, in which case nothing was sent, and a
+keychain this process cannot reach (`keychain_unreachable`). Exit `3` also covers a
+keychain dialog nobody answered (`key_not_read`) and a session a new `auth login`
+replaced while the command ran (`account_mismatch`); see
+[docs/api.md](docs/api.md#the-keychain).
 
 ## Read-only, enforced in code
 

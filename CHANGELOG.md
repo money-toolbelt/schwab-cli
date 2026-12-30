@@ -11,11 +11,12 @@ signal.
 - A renewal that finds the session replaced by a new `auth login`, possibly for another
   Schwab account, stops with exit 3 (`account_mismatch`) and sends nothing. Running the
   command again uses the new session.
-- **A command that nobody watches no longer waits for ever for the keychain** (cli-common
-  v0.60.0; `docs/api.md`, "The keychain"). Without a terminal it ends after 60 seconds with
-  exit 3 (`key_not_read`). Do not run it again at once, since each run raises another
-  dialog: answer the dialog, or run the command at the screen and choose Always Allow.
-  `SCHW_KEYCHAIN_WAIT` sets another wait in seconds, `0` for none.
+- **A keychain read without a terminal no longer waits for ever** (cli-common v0.60.0;
+  `docs/api.md`, "The keychain"). It ends after 60 seconds with exit 3 (`key_not_read`). Do
+  not run the command again at once, since each run raises another dialog: answer the
+  dialog, or run the command at the screen and choose Always Allow. `SCHW_KEYCHAIN_WAIT` sets
+  another wait in seconds, `0` for none. A keychain write or delete still waits for the
+  dialog.
 - **Changed meaning** (cli-common v0.60.0): a process that cannot reach the keychain (one
   that outlived its login session) is exit 5 (`keychain_unreachable`), where it read as
   logged out.
